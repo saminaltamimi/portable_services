@@ -1,0 +1,20 @@
+# --- Builder Stage ---
+FROM docker.io/archlinux/archlinux:latest AS builder
+RUN mkdir -p /portable/usr/bin \
+             /portable/usr/lib \
+             /portable/usr/lib/systemd/system \
+             /portable/etc \
+             /portable/var/lib/pacman \
+             /portable/{proc,sys,dev,run,tmp,var/tmp} && \
+    pacman -Syu --noconfirm unbound expat ca-certificates --root /portable --dbpath /portable/var/lib/pacman && \
+    # Copy SSL certificates
+    cp -r /etc/ssl /portable/etc/ && \
+    cp -r /etc/ca-certificates /portable/etc/ && \
+    rm -rf /portable/var/lib/pacman/* \
+           /portable/var/cache/* \
+           /portable/usr/share/man/* \
+           /portable/usr/share/doc/* \
+           /portable/usr/share/info/* \
+           /portable/usr/include/*
+
+COPY rootfs/ /portable/

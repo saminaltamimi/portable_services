@@ -1,0 +1,4 @@
+NAME="Chrony NTP Server Portable Service"
+VERSION="4.5"
+ID=chrony
+PORTABLE_PREFIXES="chrony"

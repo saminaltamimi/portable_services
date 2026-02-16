@@ -1,0 +1,94 @@
+# --- Builder Stage ---
+FROM docker.io/archlinux/archlinux:latest AS builder
+RUN mkdir -p /portable/usr/bin \
+             /portable/usr/lib \
+             /portable/usr/lib/systemd/system \
+             /portable/etc \
+             /portable/var/lib/pacman \
+             /portable/{proc,sys,dev,run,tmp,var/tmp} && \
+    pacman -Syu --noconfirm \
+      apparmor \
+      audit \
+      --root /portable \
+      --dbpath /portable/var/lib/pacman && \
+    # Clean up to reduce size
+    rm -rf /portable/var/lib/pacman/* \
+           /portable/var/cache/* \
+           /portable/usr/share/man/* \
+           /portable/usr/share/doc/* \
+           /portable/usr/share/info/* \
+           /portable/usr/include/* \
+           /portable/usr/share/locale/* \
+           /portable/usr/lib/*.a \
+           /portable/usr/lib/python* \
+           /portable/usr/lib/perl* \
+           /portable/var/tmp/* \
+           /portable/tmp/*
+
+COPY rootfs/ /portable/
+
+# # --- Archiver Stage ---
+# FROM builder AS archiver
+# RUN tar -czf /apparmor.tar.gz -C /portable .
+
+# # --- Signer Stage ---
+# FROM portable-services-signer:latest AS signer
+
+# RUN mkdir -p /build/repart.d /build/repart-sig.d
+
+# COPY verity.crt /build/verity.crt
+# COPY verity.key /build/verity.key
+
+# COPY --from=builder /portable /portable
+
+# # Generate repart definitions dynamically
+# RUN --network=none \
+#     CONTENT_SIZE=$(du -sm /portable | awk '{print $1}') && \
+#     ROOT_SIZE=$(( CONTENT_SIZE + CONTENT_SIZE / 2 )) && \
+#     VERITY_SIZE=$(( ROOT_SIZE / 128 )) && \
+#     if [ "$VERITY_SIZE" -lt 16 ]; then VERITY_SIZE=16; fi && \
+#     TOTAL_SIZE=$(( ROOT_SIZE + VERITY_SIZE + 16 )) && \
+#     echo "Content: ${CONTENT_SIZE}M | Root: ${ROOT_SIZE}M | Verity: ${VERITY_SIZE}M | Total: ${TOTAL_SIZE}M" && \
+#     # 10 — Root data partition (erofs, verity-protected)
+#     printf '[Partition]\nType=root\nFormat=erofs\nCopyFiles=/portable:/\nReadOnly=yes\nVerity=data\nVerityMatchKey=root\nSizeMinBytes=%sM\nSizeMaxBytes=%sM\n' \
+#       "$ROOT_SIZE" "$ROOT_SIZE" > /build/repart.d/10-root.conf && \
+#     # 20 — Verity hash partition
+#     printf '[Partition]\nType=root-verity\nVerity=hash\nVerityMatchKey=root\nSizeMinBytes=%sM\nSizeMaxBytes=%sM\n' \
+#       "$VERITY_SIZE" "$VERITY_SIZE" > /build/repart.d/20-root-verity.conf && \
+#     # 30 — Verity signature partition
+#     printf '[Partition]\nType=root-verity-sig\nVerity=signature\nVerityMatchKey=root\n' \
+#       > /build/repart.d/30-root-verity-sig.conf && \
+#     # Debug output
+#     echo "=== 10-root.conf ===" && cat /build/repart.d/10-root.conf && \
+#     echo "=== 20-root-verity.conf ===" && cat /build/repart.d/20-root-verity.conf && \
+#     echo "=== 30-root-verity-sig.conf ===" && cat /build/repart.d/30-root-verity-sig.conf && \
+#     echo "$TOTAL_SIZE" > /build/total_size
+
+# # Build the image using systemd-repart
+# # Uses --network=none to enforce network isolation during signing
+# RUN --network=none mkdir -p /out && \
+#     TOTAL_SIZE=$(cat /build/total_size) && \
+#     systemd-repart \
+#       --definitions=/build/repart.d \
+#       --definitions=/build/repart-sig.d \
+#       --dry-run=no \
+#       --empty=create \
+#       --size=${TOTAL_SIZE}M \
+#       --private-key=/build/verity.key \
+#       --certificate=/build/verity.crt \
+#       --json=short \
+#       /out/apparmor.raw > /out/repart.json \
+#       && cat /out/repart.json \
+#       && cat /out/repart.json | jq -r '.[] | select(.roothash != null) | .roothash' | head -n1 > /out/apparmor.roothash \
+#       && if [ ! -s /out/apparmor.roothash ]; then echo "Root hash is empty!"; exit 1; fi \
+#       && SIG_INFO=$(cat /out/repart.json | jq -r '.[] | select(.file | contains("30-root-verity-sig")) | "\(.offset) \(.raw_size)"') \
+#       && SIG_OFFSET=$(echo $SIG_INFO | awk '{print $1}') \
+#       && SIG_SIZE=$(echo $SIG_INFO | awk '{print $2}') \
+#       && dd if=/out/apparmor.raw of=/out/apparmor.roothash.p7s bs=1 skip=$SIG_OFFSET count=$SIG_SIZE
+
+# # --- Artifacts Stage ---
+# FROM scratch AS artifacts
+# COPY --from=archiver /apparmor.tar.gz /apparmor.tar.gz
+# COPY --from=signer /out/apparmor.raw /apparmor.raw
+# COPY --from=signer /out/apparmor.roothash /apparmor.roothash
+# COPY --from=signer /out/apparmor.roothash.p7s /apparmor.roothash.p7s

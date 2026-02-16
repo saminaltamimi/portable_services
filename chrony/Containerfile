@@ -1,0 +1,32 @@
+FROM docker.io/archlinux/archlinux:latest
+
+RUN mkdir -p /portable/usr/bin \
+             /portable/usr/lib \
+             /portable/usr/lib/systemd/system \
+             /portable/etc \
+             /portable/var/lib/pacman \
+             /portable/{proc,sys,dev,run,tmp,var/tmp} && \
+    pacman -Syu --noconfirm chrony ca-certificates \
+      --root /portable --dbpath /portable/var/lib/pacman && \
+    cp -r /etc/ssl /portable/etc/ && \
+    cp -r /etc/ca-certificates /portable/etc/
+
+# Cleanup — no network
+RUN --network=none \
+    rm -rf /portable/var/lib/pacman/* \
+           /portable/var/cache/* \
+           /portable/usr/share/man/* \
+           /portable/usr/share/doc/* \
+           /portable/usr/share/info/* \
+           /portable/usr/share/locale/* \
+           /portable/usr/include/* \
+           /portable/usr/share/i18n/* \
+           /portable/usr/share/zoneinfo/posix/* \
+           /portable/usr/share/zoneinfo/right/* \
+           /portable/usr/lib/*.a \
+           /portable/usr/lib/python* \
+           /portable/usr/lib/perl* \
+           /portable/tmp/* \
+           /portable/var/tmp/*
+
+COPY rootfs/ /portable/

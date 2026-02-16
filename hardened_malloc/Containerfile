@@ -1,0 +1,31 @@
+# Stage 1: Build hardened-malloc from AUR
+FROM docker.io/archlinux/archlinux:latest AS builder
+
+RUN pacman -Syu --noconfirm base-devel git python
+
+RUN useradd -m builder
+USER builder
+WORKDIR /home/builder
+RUN git clone https://aur.archlinux.org/hardened-malloc-git.git
+WORKDIR /home/builder/hardened-malloc-git
+RUN makepkg --syncdeps --noconfirm
+
+# Extract — no network
+RUN --network=none \
+    mkdir -p /home/builder/hm-bin && \
+    find . -maxdepth 1 -name "*.pkg.tar.zst" ! -name "*-debug*" \
+      -exec tar -I zstd -xvf {} -C /home/builder/hm-bin \;
+
+# Stage 2: Assemble sysext
+FROM docker.io/archlinux/archlinux:latest
+
+RUN --network=none \
+    mkdir -p /sysext/usr/lib \
+             /sysext/usr/bin \
+             /sysext/usr/share/licenses/hardened_malloc
+
+COPY --from=builder /home/builder/hm-bin/usr/lib/libhardened_malloc.so /sysext/usr/lib/
+COPY --from=builder /home/builder/hm-bin/usr/bin/hardened-malloc-preload /sysext/usr/bin/
+COPY --from=builder /home/builder/hm-bin/usr/bin/hardened-malloc-calculate-waste /sysext/usr/bin/
+
+COPY rootfs/ /sysext/

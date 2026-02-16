@@ -1,0 +1,54 @@
+# Stage 1: Build gvisor from AUR
+FROM docker.io/archlinux/archlinux:latest AS gvisor-builder
+
+RUN pacman -Syu --noconfirm base-devel git go
+
+RUN useradd -m builder
+USER builder
+WORKDIR /home/builder
+RUN git clone https://aur.archlinux.org/gvisor-git.git
+WORKDIR /home/builder/gvisor-git
+RUN makepkg --syncdeps --noconfirm
+
+# Extract — no network
+RUN --network=none \
+    mkdir -p /home/builder/gvisor-bin && \
+    find . -maxdepth 1 -name "*.pkg.tar.zst" ! -name "*-debug*" \
+      -exec tar -I zstd -xvf {} -C /home/builder/gvisor-bin \;
+
+# Stage 2: Assemble sysext
+FROM docker.io/archlinux/archlinux:latest
+
+RUN mkdir -p /sysext/usr/lib/extension-release.d \
+             /sysext/var/lib/pacman \
+             /sysext/{proc,sys,dev,run,tmp,var/tmp} && \
+    pacman -Syu --noconfirm \
+      podman crun conmon slirp4netns fuse-overlayfs \
+      iptables-nft aardvark-dns netavark ca-certificates \
+      --root /sysext --dbpath /sysext/var/lib/pacman
+
+# Cleanup and strip to /usr and /opt only — no network
+RUN --network=none \
+    rm -rf /sysext/var/lib/pacman/* \
+           /sysext/var/cache/* \
+           /sysext/usr/share/man/* \
+           /sysext/usr/share/doc/* \
+           /sysext/usr/share/info/* \
+           /sysext/usr/include/* \
+           /sysext/usr/share/locale/* \
+           /sysext/usr/lib/*.a \
+           /sysext/usr/lib/python* \
+           /sysext/usr/lib/perl* \
+           /sysext/var/tmp/* \
+           /sysext/tmp/* && \
+    cd /sysext && \
+    find . -mindepth 1 -maxdepth 1 \
+      ! -name usr ! -name opt \
+      -exec rm -rf {} +
+
+# Copy gvisor binaries — no network
+COPY --from=gvisor-builder /home/builder/gvisor-bin/usr/bin/runsc /sysext/usr/bin/runsc
+COPY --from=gvisor-builder /home/builder/gvisor-bin/usr/bin/containerd-shim-runsc-v1 /sysext/usr/bin/containerd-shim-runsc-v1
+RUN --network=none chmod +x /sysext/usr/bin/runsc /sysext/usr/bin/containerd-shim-runsc-v1
+
+COPY rootfs/ /sysext/

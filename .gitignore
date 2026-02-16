@@ -1,0 +1,25 @@
+# Verity signing keys (sensitive)
+_shared/verity.key
+_shared/verity.crt
+
+# Build outputs
+*/outdir/
+*/outraw/
+
+# Container runtime
+.buildah/
+.local/
+
+# Temporary files
+*.tmp
+*.swp
+*~
+.DS_Store
+
+# Editor files
+.vscode/
+.idea/
+*.code-workspace
+
+# System files
+Thumbs.db

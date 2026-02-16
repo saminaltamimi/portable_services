@@ -1,0 +1,5 @@
+NAME="Tailscale Portable Service"
+ID=tailscale
+VERSION_ID=1.0
+PRETTY_NAME="Tailscale Portable Service"
+PORTABLE_PREFIXES="tailscale"

@@ -1,0 +1,4 @@
+NAME="Unbound DNS Resolver Portable Service"
+VERSION="1.20.0"
+ID=unbound
+PORTABLE_PREFIXES="unbound"

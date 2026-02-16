@@ -1,0 +1,4 @@
+NAME="AppArmor Portable Service"
+VERSION="1.0"
+ID=apparmor
+PORTABLE_PREFIXES="apparmor"
